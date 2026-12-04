@@ -71,6 +71,16 @@ Depuis le relevé initial du 2026-10-09, les évolutions vérifiées suivantes o
 - **Unification avec le moteur exécutable :** pont direct vers [`gadboisjean1000-arch/omega-zero-4d`](https://github.com/gadboisjean1000-arch/omega-zero-4d) (noyau Rust `#![forbid(unsafe_code)]`, 31 tests Rego, formalisation mathématique unifiée vérifiant `VR-Fractal-Ω` et `GENERIC n-D`, 6 thèses ORCID).
 - **Condition de scellement inchangée :** **`scellement_final: interdit`** tant que l'ancrage silicium (`tpm2_quote`), l'identité keyless/HSM de production (Fulcio/OIDC ou KMS) et un audit externe indépendant ne sont pas exécutés.
 
+## 8. Addendum de Normalisation ISO/CTO (2026-12-04 · Monotonie `K_t ⊆ K_{t+1}`)
+
+> *Les sections 1 à 7 sont conservées intactes sans effacement ; les formulations corrigées ou obsolètes de la section 7 sont archivées verbatim dans [`quarantine/`](quarantine/README.md).*
+
+- **Correction outillage Trivy :** depuis le commit `61cb595b`, `.github/workflows/ci.yml` vérifie par SHA-256 le binaire `trivy v0.76.2` (remplaçant la mention `Trivy @0.28.0` archivée dans [`quarantine/K3-Q-003.md`](quarantine/K3-Q-003.md)).
+- **Épinglage supply-chain GitHub Actions :** toutes les actions de `.github/workflows/ci.yml` et `.github/workflows/opa-gds-ci.yml` sont épinglées par commit SHA 40 caractères avec `permissions: contents: read` explicite au niveau top-level.
+- **Vérification & manifeste SHA-256 :** ajout de [`VERIFICATION_REPORT.md`](VERIFICATION_REPORT.md), [`quarantine/`](quarantine/README.md), [`scripts/seal_k3_manifest.py`](scripts/seal_k3_manifest.py) et [`MANIFEST_K3.sha256.json`](MANIFEST_K3.sha256.json).
+- **Raccordement ISO/IEC 42001:2023 :** liaison explicite vers [`gadboisjean1000-arch/supela-aims-audit`](https://github.com/gadboisjean1000-arch/supela-aims-audit) (`DRAFT_CANDIDATE_UNRATIFIED`, `0 COMPLIANT`) ; la mention antérieure dans `INSTITUTIONAL_STANDARDS.md` est archivée dans [`quarantine/K3-Q-001.md`](quarantine/K3-Q-001.md).
+- **`scellement_final: interdit` maintenu :** aucune quote TPM 2.0 matérielle vérifiée (`tpm2_checkquote`) ni audit ISO externe indépendant n'a encore été exécuté.
+
 ---
 
 *Notice d'accompagnement — non scellée. Témoin : `Supela-MONOLITHE-INTEGRAL.md`.*

@@ -1,0 +1,30 @@
+{
+  "manifest_id": "SUPELA-K3-OMEGA-MANIFEST-v1.1",
+  "status": "SCELLEMENT_FINAL_INTERDIT_SANS_TPM_ET_AUDIT",
+  "file_count": 22,
+  "files": {
+    ".github/workflows/ci.yml": "f776eade2401f2cbfc69227b64a581acc5372acb3f12912b59c3bc6fe42c7bff",
+    ".github/workflows/opa-gds-ci.yml": "b3983a4d4b89a6b4dfe8404b59649dfe3539c683bf166baab30528ac3e672616",
+    "CITATION.cff": "cc0f81c3ed2accad314bd2572c1951299101072bde9a844289e62e792b7e69b3",
+    "Dockerfile": "9b886f041fe1c7f933fed045f0efb0da35391ff624cb16fe2d5ad2c13a76c71d",
+    "INSTITUTIONAL_STANDARDS.md": "8281ccde97fb081f8c95612c9beff328167be21f6dbe2d407a61d081f368a4db",
+    "Makefile": "8095a6cd97e2623a5e31045cf39a9247016c527524a6e7feb0dba6d17fcf3494",
+    "monolithe.ps1": "87fb8ca64addc1dfd888a9ef7e6dd54c310bb4ceb6de784877fa738100a159d3",
+    "NOTICE-HDR-ISO-Monolithe-Probant.md": "8cc510ddc8ebe0e0b875c276ef4325d1e80fcf2fd85be1d837dfe33badfbdf9b",
+    "policies/gds_invariants.rego": "cf034d074220198f6f748189eac1f82df0c3f1cc16a47f06ce5fd8e80ffb8617",
+    "quarantine/K3-Q-001.md": "b27178d3ab3e13028a8cf9429ab7797d6a6b520f88703f537415fa33e09a64f0",
+    "quarantine/K3-Q-002.md": "6c8df87418d6e4003ea846acd45459a3d8b38a81707db9359f4916cb93f04aaf",
+    "quarantine/K3-Q-003.md": "697cd2aeb1aab82123c29d0eff20bc8b29de497d18d620a9b8eb9a7f026d0560",
+    "quarantine/README.md": "e53a5e2407e0947bf3b953815a2870e4baaf5ec4014669b61a0b13a9fb15f93b",
+    "README.md": "318c92bf149c39c578d388a0a82cfb66312b683923954112e75788f857f9931c",
+    "runtime/init_gds_pipeline.ps1": "001897af56b866b54ca7f092cf69f34ada6b30d9aeccfa9e8a034fbb2771bdee",
+    "scripts/seal_k3_manifest.py": "853b093ce02c8526089603e2b98a2bffcf46e29be5d2d4e2174458a996276b2e",
+    "SECURITY.md": "f15f4337c5a97853b2ca5eed58ff3ded7abd4feed243fa06542cbd89770fee25",
+    "Supela-MONOLITHE-INTEGRAL.md": "057859f658e65cc98ad3b4dbc29aa1039bb5183e41c6be2d2ff95a0a33c71bdb",
+    "tests/gds_invariants_test.rego": "8d03cda0f4e5231f53663ac5b9f3e0f30b6db28b2880fa8736d7b5367504059d",
+    "tests/init_gds_pipeline.Tests.ps1": "cc08ea235399d7b8bc0e570d2de869f0d3dcfc3c36ebe41c94a1a8c167a05e8f",
+    "VERIFICATION_REPORT.md": "7e43a82e49d623741a02e0c94dd9715b4ea421690ced96a0c2ff14547907f3e2",
+    "VR-Fractal-Omega.md": "972ac02098cbeeba2f1b3d95038a424ef2957bcb51c0eec7f93cc762c769f90a"
+  },
+  "bundle_sha256": "d35fa6ce430f65074538c95e7d79f89be406c5c8aaf48b89e2050d917ae958c1"
+}

@@ -16,18 +16,23 @@
 ```mermaid
 flowchart LR
     K3["Supela-K3-Omega (ce dépôt)<br/>GDS = ⟨D, O, A, γ⟩ · VR-Fractal-Ω<br/>OPA 13/13 · WORM PS · Cosign v3 · Notice HDR/ISO"]
-    OZ["omega-zero-4d (moteur exécutable)<br/>Π₀ · 7 Statuts Manque · Escalade 4D · Math Core<br/>Rust Guard-Kernel · OPA 31/31 · 6 Thèses ORCID"]
+    OZ["omega-zero-4d (moteur exécutable)<br/>Π₀ · 7 Statuts Manque · Escalade 4D · Math Core<br/>Rust Guard-Kernel · OPA 31/31 · ACP v1 Gate"]
+    AIMS["supela-aims-audit (ISO/IEC 42001:2023)<br/>38 contrôles SoA · 27 clauses · PKI P-256<br/>RFC 3161 · Validateur ISO · 0 COMPLIANT"]
 
     K3 <-->|"Pont network_bus.py & Théorème VR-Fractal-Ω"| OZ
+    OZ <-->|"Traçabilité ISO 42001 & Portes Humaines"| AIMS
+    K3 -->|"Alignement contrôles & quarantaine"| AIMS
 ```
 
 ## Repères Institutionnels & Scientifiques
 
+- [`VERIFICATION_REPORT.md`](VERIFICATION_REPORT.md) & [`quarantine/README.md`](quarantine/README.md) — Vérification épistémique ($Q$) et archive verbatim non destructive (`K3-Q-001`..`K3-Q-003`)
+- [`MANIFEST_K3.sha256.json`](MANIFEST_K3.sha256.json) & [`scripts/seal_k3_manifest.py`](scripts/seal_k3_manifest.py) — Empreinte SHA-256 déterministe (`python scripts/seal_k3_manifest.py --verify`)
 - [`NOTICE-HDR-ISO-Monolithe-Probant.md`](NOTICE-HDR-ISO-Monolithe-Probant.md) — Notice d'audit HDR/ISO (`cohérent, partiellement prouvé, non scellé`)
 - [`INSTITUTIONAL_STANDARDS.md`](INSTITUTIONAL_STANDARDS.md) — Alignement Défense / Gouvernement / ISO / NIST SSDF / Université
 - [`VR-Fractal-Omega.md`](VR-Fractal-Omega.md) — Résolution d'échelle fractale & théorème de moyenne harmonique pondérée (§6)
 - [`CITATION.cff`](CITATION.cff), [`SECURITY.md`](SECURITY.md), [`LICENSE`](LICENSE) (`Apache-2.0`) & [`NOTICE`](NOTICE)
-- Dépôt compagnon : [`gadboisjean1000-arch/omega-zero-4d`](https://github.com/gadboisjean1000-arch/omega-zero-4d)
+- Dépôts compagnons : [`gadboisjean1000-arch/omega-zero-4d`](https://github.com/gadboisjean1000-arch/omega-zero-4d) & [`gadboisjean1000-arch/supela-aims-audit`](https://github.com/gadboisjean1000-arch/supela-aims-audit)
 
 ## État des verrous (honnête, au 2026-10-09)
 
@@ -93,8 +98,8 @@ Exécution : `opa test policies/ tests/ -v --explain=fails`.
 
 ## Notes d'honnêteté
 
-- Le CI (`ci/opa-gds-ci.yml`) utilise une **clé cosign jetable** pour prouver le **mécanisme** de signature, pas une identité de production (qui exigerait Fulcio/OIDC keyless).
-- La politique OPA vérifie la **présence, la fraîcheur et la cohérence** des preuves, **pas** leur validité cryptographique (rôle de cosign) ni l'ancrage TPM (rôle de tpm2-tools).
-- **Scellement interdit** tant que les verrous 1 (CI) et 3 (TPM) ne sont pas exécutés dans le pipeline.
+- Les workflows CI actifs résident dans [`.github/workflows/opa-gds-ci.yml`](.github/workflows/opa-gds-ci.yml) et [`.github/workflows/ci.yml`](.github/workflows/ci.yml) avec actions épinglées par commit SHA, une preuve de mécanisme par clé jetable **et** une signature keyless **Sigstore Fulcio/OIDC + Rekor** vérifiée par SAN et émetteur OIDC (l'ancien libellé est archivé dans [`quarantine/K3-Q-002.md`](quarantine/K3-Q-002.md)).
+- La politique OPA vérifie la **présence, la fraîcheur et la cohérence** des preuves, **pas** leur validité cryptographique (rôle de cosign) ni l'ancrage TPM (rôle de tpm2-tools) ni une certification ISO (voir [`supela-aims-audit`](https://github.com/gadboisjean1000-arch/supela-aims-audit)).
+- **Scellement interdit** tant que l'ancrage silicium TPM 2.0 (verrou 3) et l'audit ISO externe ne sont pas exécutés.
 
 > **Principe Graal :** on sait qu'on ne sait pas. Toute propriété sans preuve reproductible demeure **inconnue**.
