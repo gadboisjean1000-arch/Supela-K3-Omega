@@ -2,7 +2,7 @@
 # Multi-stage build: OPA validator + runtime
 
 # Build stage
-FROM alpine:3.20 AS builder
+FROM alpine:3.25 AS builder
 WORKDIR /app
 
 # Install pinned OPA v1.22.4 and Cosign v3.1.4 with SHA-256 verification
@@ -26,7 +26,7 @@ COPY Makefile ./
 COPY README.md ./
 
 # Runtime stage
-FROM alpine:3.20
+FROM alpine:3.25
 WORKDIR /app
 
 # Install runtime deps
