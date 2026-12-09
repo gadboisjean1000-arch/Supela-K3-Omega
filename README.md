@@ -93,7 +93,7 @@ Exécution : `opa test policies/ tests/ -v --explain=fails`.
 
 ## Notes d'honnêteté
 
-- Le CI (`ci/opa-gds-ci.yml`) utilise une **clé cosign jetable** pour prouver le **mécanisme** de signature, pas une identité de production (qui exigerait Fulcio/OIDC keyless).
+- Le CI (`.github/workflows/opa-gds-ci.yml`) prouve le **mécanisme** de signature par une **clé cosign jetable** et, dans un job séparé, par **Fulcio/OIDC + Rekor**. Ni l'un ni l'autre n'est une identité de production (HSM/KMS). Voir [`SECURITY.md`](SECURITY.md).
 - La politique OPA vérifie la **présence, la fraîcheur et la cohérence** des preuves, **pas** leur validité cryptographique (rôle de cosign) ni l'ancrage TPM (rôle de tpm2-tools).
 - **Scellement interdit** tant que les verrous 1 (CI) et 3 (TPM) ne sont pas exécutés dans le pipeline.
 

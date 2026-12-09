@@ -1,0 +1,13 @@
+# Suivi hebdomadaire des dépendances réellement présentes.
+# github-actions : workflows. docker : Dockerfile (image de base).
+# Aucun manifeste pip, cargo ou npm dans ce dépôt — ces écosystèmes ne sont pas déclarés.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
