@@ -8,11 +8,11 @@
 
 ## 1. Signalement d'une Vulnérabilité
 
-1. **Ne pas ouvrir d'issue publique** pour une faille exploitable ou une fuite de clé.
-2. Utiliser **GitHub Private Vulnerability Reporting** (*Security → Advisories → Report a vulnerability*) sur `gadboisjean1000-arch/Supela-K3-Omega`.
-3. Inclure le commit SHA exact, un cas de réfutation minimal (`opa test`, Pester ou Dockerfile) et l'invariant GDS impacté (`D`, `O`, `A`, `γ*`).
+1. Une faille exploitable ou une fuite de clé **ne doit pas** être ouverte en issue publique.
+2. Elle **doit** être signalée par **GitHub Private Vulnerability Reporting** (*Security → Advisories → Report a vulnerability*) sur `gadboisjean1000-arch/Supela-K3-Omega`.
+3. Le signalement **doit** inclure le commit SHA exact, un cas de réfutation minimal (`opa test`, Pester ou Dockerfile) et l'invariant GDS impacté (`D`, `O`, `A`, `γ*`).
 
-Mainteneur unique. Un signalement privé reçoit un **accusé de réception sous 7 jours**. Aucun délai de correction n'est garanti : il dépend de la gravité et de la disponibilité. Ce délai n'est pas un engagement contractuel.
+Mainteneur unique. Un signalement privé **doit** recevoir un **accusé de réception sous 7 jours**. Le mainteneur **ne doit pas** s'engager sur un délai de correction : il dépend de la gravité et de la disponibilité. Ce délai n'est pas un engagement contractuel.
 
 ## 2. Versions prises en charge
 
@@ -35,5 +35,12 @@ Mainteneur unique. Un signalement privé reçoit un **accusé de réception sous
 - **Identité production** : le scellement de production exige **Fulcio/OIDC keyless** ou un **HSM/KMS** dédié. Le job CI keyless prouve le mécanisme, pas une identité de production.
 - **Dépendances applicatives** : pas de manifeste Python, Rust ou npm. Dependabot hebdomadaire couvre `github-actions` et le `Dockerfile`. L'absence d'alerte sur pip, Cargo ou npm n'est pas un constat « zéro vulnérabilité ».
 - **Aucune certification.** L'objectif d'ingénierie (« en convergence vers » ISO/IEC 27001, ITSG-33, NIST, NIS2, DORA, Loi 25) n'est pas une conformité démontrée et ne constitue pas une certification délivrée par un tiers accrédité.
+
+## 4. Règles normatives
+
+- Ce dépôt **ne doit pas** être présenté comme certifié ISO/IEC 27001, ITSG-33, FIPS, SOC 2, ni comme conforme à ces référentiels. « En convergence vers » **ne doit** désigner qu'un objectif.
+- La gestion des clés **doit** suivre [`KEY_MANAGEMENT.md`](KEY_MANAGEMENT.md). Une clé privée **ne doit pas** être versionnée ni servir d'identité de production.
+- La sauvegarde **doit** suivre [`BACKUP.md`](BACKUP.md). L'artefact du job `Backup bundle and restore test` **ne doit pas** être présenté comme une copie chiffrée hors site.
+- `.github/CODEOWNERS` **ne doit pas** être présenté comme une restriction effective. L'application **doit** rester un réglage de protection de branche du propriétaire.
 
 Voir également la politique sœur du moteur exécutable : [`omega-zero-4d/SECURITY.md`](https://github.com/gadboisjean1000-arch/omega-zero-4d/blob/main/SECURITY.md).

@@ -1,0 +1,58 @@
+name: backup
+
+# Bundle Git + essai de restauration.
+# Il mesure une copie sur l'infrastructure GitHub. Il ne proclame pas une sauvegarde hors site.
+on:
+  workflow_dispatch:
+  pull_request:
+  schedule:
+    # Hebdomadaire, distinct du rejeu des preuves (lundi 06:17 UTC).
+    - cron: "23 4 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  backup-and-restore:
+    name: Backup bundle and restore test
+    runs-on: ubuntu-latest
+    # actions: write est requis pour déposer l'artefact. Lecture seule pour le reste.
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Create bundle, checksum, and restore test
+        run: |
+          set -euo pipefail
+          origin_sha="$(git rev-parse HEAD)"
+          out="${RUNNER_TEMP}/supela-backup"
+          mkdir -p "$out"
+          bundle="$out/supela-k3-omega.bundle"
+          sum="$out/supela-k3-omega.bundle.sha256"
+          git bundle create "$bundle" --all
+          sha256sum "$bundle" | tee "$sum"
+          sha256sum -c "$sum"
+          git bundle verify "$bundle"
+          git clone "$bundle" "$out/restore"
+          restore_sha="$(git -C "$out/restore" rev-parse HEAD)"
+          echo "origin HEAD ${origin_sha}"
+          echo "restore HEAD ${restore_sha}"
+          if [ "$origin_sha" != "$restore_sha" ]; then
+            echo "::error::HEAD restauré (${restore_sha}) différent du HEAD d'origine (${origin_sha})"
+            exit 1
+          fi
+
+      - name: Upload bundle and checksum
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: git-bundle
+          path: |
+            ${{ runner.temp }}/supela-backup/supela-k3-omega.bundle
+            ${{ runner.temp }}/supela-backup/supela-k3-omega.bundle.sha256
+          retention-days: 90
+          if-no-files-found: error
