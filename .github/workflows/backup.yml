@@ -16,10 +16,6 @@ jobs:
   backup-and-restore:
     name: Backup bundle and restore test
     runs-on: ubuntu-latest
-    # actions: write est requis pour déposer l'artefact. Lecture seule pour le reste.
-    permissions:
-      contents: read
-      actions: write
     steps:
       - name: Checkout (full history)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -35,10 +31,23 @@ jobs:
           bundle="$out/supela-k3-omega.bundle"
           sum="$out/supela-k3-omega.bundle.sha256"
           git bundle create "$bundle" --all
-          sha256sum "$bundle" | tee "$sum"
-          sha256sum -c "$sum"
+          # Nom relatif seul : sha256sum -c doit fonctionner après téléchargement
+          # de l'artefact dans un autre répertoire.
+          (
+            cd "$out"
+            sha256sum supela-k3-omega.bundle | tee supela-k3-omega.bundle.sha256
+            sha256sum -c supela-k3-omega.bundle.sha256
+          )
+          recorded="$(awk 'NR==1 { print $2 }' "$sum")"
+          if [ "$recorded" != "supela-k3-omega.bundle" ]; then
+            echo "::error::empreinte non portable : ${recorded}"
+            exit 1
+          fi
           git bundle verify "$bundle"
           git clone "$bundle" "$out/restore"
+          # Le clone peut extraire la branche par défaut du bundle.
+          # On extrait explicitement le SHA d'origine (y compris un commit de fusion de PR).
+          git -C "$out/restore" checkout --detach "$origin_sha"
           restore_sha="$(git -C "$out/restore" rev-parse HEAD)"
           echo "origin HEAD ${origin_sha}"
           echo "restore HEAD ${restore_sha}"
