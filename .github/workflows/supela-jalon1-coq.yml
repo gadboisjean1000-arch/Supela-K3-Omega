@@ -1,0 +1,46 @@
+name: supela-jalon1-coq
+
+on:
+  push:
+    branches:
+      - "feat/supela-jalon1-coq-relational-cocycle"
+    paths:
+      - "formal/supela_relational_surface/**"
+      - ".github/workflows/supela-jalon1-coq.yml"
+  pull_request:
+    paths:
+      - "formal/supela_relational_surface/**"
+      - ".github/workflows/supela-jalon1-coq.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  jalon1-coq-mechanical-proof:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Coq compiler (coqc, coqchk, stdlib)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends coq libcoq-stdlib
+          coqc --version
+          coqchk --version
+
+      - name: Execute Jalon 1 fail-closed Coq mechanical verification (11/11 closed theorems)
+        run: |
+          set -euo pipefail
+          bash formal/supela_relational_surface/verify_coq_standalone.sh | tee jalon1_coq_verification.log
+          sha256sum jalon1_coq_verification.log > jalon1_coq_verification.sha256
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: supela-jalon1-coq-verification
+          path: |
+            jalon1_coq_verification.log
+            jalon1_coq_verification.sha256
+          retention-days: 14
