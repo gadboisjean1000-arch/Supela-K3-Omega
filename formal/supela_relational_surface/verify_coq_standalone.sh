@@ -5,7 +5,15 @@ set -euo pipefail
 
 SPEC="formal/supela_relational_surface/relational_cocycle.v"
 
-if grep -Eq '\b(Admitted|admit)\.|^\s*(Axiom|Parameter|Parameters|Conjecture)\b' "${SPEC}"; then
+if python3 -c '
+import pathlib, re, sys
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+stripped = re.sub(r"\(\*.*?\*\)", "", text, flags=re.DOTALL)
+hits = re.findall(r"\b(?:Admitted|admit)\.|^\s*(?:Axiom|Parameter|Parameters|Conjecture)\b", stripped, flags=re.MULTILINE)
+sys.exit(1 if hits else 0)
+' "${SPEC}"; then
+  :
+else
   echo "FAIL_CLOSED: forbidden unproven clause detected in ${SPEC}" >&2
   exit 1
 fi
