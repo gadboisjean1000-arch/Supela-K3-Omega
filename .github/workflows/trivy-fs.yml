@@ -1,0 +1,56 @@
+name: Trivy FS baseline (experimental)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/trivy-fs.yml'
+      - 'Dockerfile'
+      - 'policies/**'
+      - 'runtime/**'
+      - 'tests/**'
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Trivy v0.76.2 (checksum from existing ci.yml)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 -o trivy.tar.gz \
+            https://<scrubbed-url-domain>/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
+          echo 'bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  trivy.tar.gz' | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+          sudo install -m 0755 trivy /usr/local/bin/trivy
+          trivy --version
+
+      - name: Scan repository filesystem (non-blocking baseline)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p security-reports
+          trivy fs --scanners vuln,secret,misconfig \
+            --severity HIGH,CRITICAL --exit-code 0 \
+            --skip-dirs .git --skip-dirs security-reports \
+            --format json --output security-reports/trivy-fs.json .
+          trivy fs --scanners vuln,secret,misconfig \
+            --severity HIGH,CRITICAL --exit-code 0 \
+            --skip-dirs .git --skip-dirs security-reports .
+
+      - name: Summarize scope
+        if: always()
+        shell: bash
+        run: |
+          echo '## Trivy FS experimental baseline' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Scope: checked-out Supela-K3-Omega repository (not npm cache).' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Scanner: Trivy v0.76.2, vuln + secret + misconfig.' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Severity: HIGH, CRITICAL; non-blocking exit code 0.' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Output: security-reports/trivy-fs.json in runner workspace (not committed).' >> "$GITHUB_STEP_SUMMARY"
+          echo '- No image scan, no certification, no canon modification.' >> "$GITHUB_STEP_SUMMARY"
