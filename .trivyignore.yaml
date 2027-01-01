@@ -1,0 +1,76 @@
+# =============================================================================
+# .trivyignore.yaml — exceptions Trivy horodatees du depot Supela (.github)
+# -----------------------------------------------------------------------------
+# Doc officielle : https://trivy.dev/docs/latest/configuration/filtering/#by-finding-ids
+#   -> le format YAML (.trivyignore.yaml) est EXPERIMENTAL et doit etre passe
+#      explicitement : --ignorefile .trivyignore.yaml (deja regle dans trivy.yaml).
+# Champs officiels, verifies dans le code Trivy v0.77.0 (pkg/result/ignore.go) :
+#   id          (obligatoire) identifiant du finding : CVE-..., GHSA-..., DS-0002, regle secret...
+#   paths       (optionnel)   liste de chemins/globs doublestar, relatifs au scan ;
+#                             si absent, l'exception vaut pour TOUS les fichiers
+#                             -> on l'ecrit toujours, sur UN fichier precis.
+#   purls       (optionnel, vulnerabilites seulement) ex. pkg:pypi/docutils@0.20.1
+#   statement   (optionnel)   la RAISON de l'exception. ATTENTION : la cle
+#                             officielle est « statement » ; il n'existe PAS de
+#                             cle « reason » dans le schema (elle serait ignoree).
+#   expired_at  (optionnel)   date yyyy-mm-dd ; une entree expiree est retiree
+#                             (Prune) et le finding reapparait.
+# Regle d'equipe : aucun wildcard large (« ** », « *.lock », « * ») dans paths ;
+# chaque entree cible UN fichier, porte une raison et une echeance courte
+# (<= 90 jours). Une entree = risque accepte, pas une dette cachee.
+#
+# Findings/chemins de reference : scan du 2026-12-31, Trivy v0.77.0,
+#   trivy fs --config trivy.yaml .  (seuil HIGH,CRITICAL)
+# =============================================================================
+
+misconfigurations:
+  # Image de developpement du depot imbrique (serena) : USER root assume tant
+  # que le conteneur sert de poste de dev local sans port publie.
+  - id: DS-0002
+    paths:
+      - "Group-7-acc-2edca/Dockerfile"
+    statement: "Image de dev : root assume (conteneur de poste de dev, aucun port publie) ; a corriger au split du devcontainer."
+    expired_at: 2027-03-31
+
+  # Dockerfile du lab local la-pierre (hors production).
+  - id: DS-0002
+    paths:
+      - "Group-7-acc-2edca/.config/kilo/la-pierre/Dockerfile"
+    statement: "Dockerfile du lab local la-pierre (hors production) : root assume, revue au prochain chantier conteneur."
+    expired_at: 2027-03-31
+
+  # apt-get sans --no-install-recommends dans l'image de dev.
+  - id: DS-0029
+    paths:
+      - "Group-7-acc-2edca/Dockerfile"
+    statement: "apt-get sans --no-install-recommends : image de dev, quelques paquets seulement ; corrige au prochain bump du Dockerfile."
+    expired_at: 2027-03-31
+
+vulnerabilities:
+  # docutils : dependance de generation de docs (dev), absente du runtime ;
+  # correctif 0.23.1 attendu au prochain « uv lock --upgrade ».
+  - id: CVE-2026-144963
+    paths:
+      - "Group-7-acc-2edca/uv.lock"
+    purls:
+      - "pkg:pypi/docutils@0.20.1"
+    statement: "docutils 0.20.1 : dependance de documentation hors runtime ; bump uv planifie (correctif 0.23.1)."
+    expired_at: 2027-03-31
+
+  # filelock : outil de dev/CI uniquement, pas dans l'image runtime.
+  - id: CVE-2026-112940
+    paths:
+      - "Group-7-acc-2edca/uv.lock"
+    purls:
+      - "pkg:pypi/filelock@3.25.2"
+    statement: "filelock 3.25.2 : outil de dev/CI hors image runtime ; correctif 4.2.1 au prochain bump uv."
+    expired_at: 2027-03-31
+
+# Aucun secret tolere par defaut : le scan du 2026-12-31 n'a remonte aucun secret.
+# Modele si un faux positif doit etre accepte (cibler UN fichier, jamais de wildcard) :
+#   - id: generic-api-key
+#     paths:
+#       - "chemin/exact/du/fichier.txt"
+#     statement: "Faux positif : valeur de test publique, verifiee le AAAA-MM-JJ."
+#     expired_at: 2027-03-31
+secrets: []

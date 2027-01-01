@@ -1,0 +1,345 @@
+# =============================================================================
+# .github/workflows/security.yml — Workflow unique « Gitleaks + Trivy fs » (PR + main)
+# -----------------------------------------------------------------------------
+# Deux jobs independants (aucun needs:) :
+#   1. secrets  : Gitleaks CLI v8.30.1 epingle (archive officielle + SHA-256 du
+#                 digest de l'asset GitHub), scan de l'historique git complet
+#                 (fetch-depth: 0), rapport SARIF, echec BLOQUANT via --exit-code 1.
+#   2. trivy-fs : Trivy CLI v0.77.0 epingle (archive officielle + SHA-256 du
+#                 digest de l'asset GitHub), `trivy fs` sur le depot, config
+#                 trivy.yaml du depot utilisee si presente, rapport SARIF,
+#                 echec BLOQUANT via --exit-code 1 (seuil HIGH,CRITICAL).
+#
+# Declencheurs : pull_request + push sur main.  Permissions : par defaut
+# contents: read seulement ; chaque job ajoute id-token: write (jeton OIDC ->
+# certificat Sigstore ephemere) et attestations: write (ecriture des
+# attestations via l'API GitHub) pour les etapes d'attestation.  Les rapports
+# restent publies en artefacts (pas d'envoi en code scanning, qui exigerait
+# security-events: write).
+#
+# Epinglage (doctrine Supela, docs/security/w10-trivy-place-et-pinning-sha.md § 2, l.74-152) :
+#   - toute action `uses:` est epinglee par SHA de commit (40 hex) + commentaire
+#     de version ; jamais @vN, jamais @main ;
+#   - les binaires CLI sont epingles par version + SHA-256 de l'archive (digest
+#     officiel de l'asset, releve via l'API GitHub le 2026-12-31 : pas un fichier
+#     checksums telecharge depuis la meme release).
+#
+# Recoupements signales (sans duplication) :
+#   - workflows/build-and-test.yml (racine du depot, hors .github/workflows :
+#     GitHub ne l'execute pas) ne fait que build + pytest non bloquant :
+#     aucun scan de securite n'y est deja couvert.
+#   - les workflows Trivy dedies ajoutes en parallele par w12 dans
+#     .github/workflows/ (trivy-fs.yml, trivy-docker.yml, trivy-sbom.yml) :
+#     trivy-fs.yml fait le meme `trivy fs` (non bloquant, exit-code 0, SARIF
+#     + Code Scanning, options inline) sur PR->main + push main + hebdo ; le job
+#     trivy-fs ci-dessous est la variante BLOQUANTE (exit-code 1) qui lit
+#     trivy.yaml (w11). Ce fichier ne copie pas ces workflows.
+#   - trivy.yaml (w11) active `scanners: vuln, misconfig, secret` : le scanner
+#     `secret` de Trivy recoupe le job secrets (Gitleaks) — filet complementaire
+#     volontaire ; Gitleaks reste la source bloquante pour les secrets.
+#
+# Attestations (provenance + SBOM, GitHub artifact attestations) — w3 :
+#   - chaque job genere un SBOM SPDX JSON avec le Trivy 0.77.0 deja installe
+#     (meme version + SHA-256 que le job trivy-fs ; le job secrets installe
+#     Trivy pour cela) : trivy fs --format spdx-json --output <job>-sbom.spdx.json
+#     avec le meme perimetre que le scan (--config trivy.yaml si present, sinon
+#     --scanners vuln,misconfig,secret ; --ignorefile .trivyignore.yaml si present)
+#     et --exit-code 0 : generation seule, le scan reste la seule porte
+#     bloquante (--exit-code 1) ;
+#   - actions/attest-build-provenance (v4.2.2, SHA) atteste la provenance SLSA
+#     des sujets <job>.sarif + <job>-sbom.spdx.json ;
+#   - actions/attest-sbom (v4.1.0, SHA) atteste le SBOM SPDX (sbom-path) pour
+#     les memes sujets (predicat https://spdx.dev/Document/v2.3) ;
+#   - ces etapes portent if: always() : elles s'executent aussi apres un scan
+#     en echec (findings -> --exit-code 1) pour attester ce qui a ete produit ;
+#     aucun continue-on-error : l'echec du scan reste l'echec du job ;
+#   - verification consommateur :
+#       gh attestation verify gitleaks.sarif -R <owner>/<repo>
+#       gh attestation verify gitleaks.sarif -R <owner>/<repo> --predicate-type https://spdx.dev/Document/v2.3
+# =============================================================================
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Portee par defaut du jeton GITHUB_TOKEN : lecture du depot uniquement.  Les
+# jobs secrets et trivy-fs ajoutent id-token: write + attestations: write au
+# niveau du job (portee minimale requise pour les attestations).
+permissions:
+  contents: read
+
+env:
+  # Binaires epingles le 2026-12-31 (derniere release de chaque outil) :
+  # - https://api.github.com/repos/gitleaks/gitleaks/releases/tags/v8.30.1
+  #   asset gitleaks_8.30.1_linux_x64.tar.gz -> digest sha256:551f6fc8...470eb
+  # - https://api.github.com/repos/aquasecurity/trivy/releases/tags/v0.77.0
+  #   asset trivy_0.77.0_Linux-64bit.tar.gz -> digest sha256:c9504e6f...cd9a6
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_LINUX_X64_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  TRIVY_VERSION: 0.77.0
+  TRIVY_LINUX_64BIT_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+
+jobs:
+  secrets:
+    name: Secrets — Gitleaks (bloquant)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read       # checkout du depot
+      id-token: write      # jeton OIDC -> certificat Sigstore ephemere (attestations)
+      attestations: write  # creation des attestations (API GitHub)
+    steps:
+      - name: Checkout — historique complet pour gitleaks git (fetch-depth 0)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Installer Gitleaks 8.30.1 (archive officielle verifiee par SHA-256)
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "${archive}" "${base}/${archive}"
+          printf '%s  %s\n' "${GITLEAKS_LINUX_X64_SHA256}" "${archive}" | sha256sum -c -
+          tar -xzf "${archive}" gitleaks
+          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+          rm -f "${archive}" gitleaks
+          gitleaks version
+
+      - name: Gitleaks — historique git complet, SARIF, echec bloquant (--exit-code 1)
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(git . --redact --exit-code 1 --report-format sarif --report-path gitleaks.sarif --verbose)
+          if [ -f .gitleaks.toml ]; then
+            echo "Config Gitleaks : .gitleaks.toml (detectee a la racine)"
+            args+=(--config .gitleaks.toml)
+          else
+            echo "::notice::.gitleaks.toml absent — regles Gitleaks par defaut"
+          fi
+          gitleaks "${args[@]}"
+
+      - name: Installer Trivy 0.77.0 (SBOM SPDX du job secrets — archive verifiee par SHA-256)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfL -o "${archive}" "${base}/${archive}"
+          printf '%s  %s\n' "${TRIVY_LINUX_64BIT_SHA256}" "${archive}" | sha256sum -c -
+          tar -xzf "${archive}" trivy
+          sudo install -m 0755 trivy /usr/local/bin/trivy
+          rm -f "${archive}" trivy
+          trivy --version
+
+      - name: SBOM SPDX du depot (Trivy 0.77.0, generation seule --exit-code 0)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(fs --format spdx-json --output gitleaks-sbom.spdx.json --severity HIGH,CRITICAL --exit-code 0)
+          if [ -f trivy.yaml ]; then
+            echo "Config Trivy : trivy.yaml (meme perimetre que le scan bloquant)"
+            args+=(--config trivy.yaml)
+          else
+            echo "::notice::trivy.yaml absent — scanners vuln,misconfig,secret"
+            args+=(--scanners vuln,misconfig,secret)
+          fi
+          if [ -f .trivyignore.yaml ]; then
+            echo "Ignorefile Trivy : .trivyignore.yaml (exceptions horodatees)"
+            args+=(--ignorefile .trivyignore.yaml)
+          fi
+          trivy "${args[@]}" .
+          test -s gitleaks-sbom.spdx.json
+
+      - name: Resume Gitleaks (job summary)
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          {
+            echo "## Gitleaks — secrets (bloquant : --exit-code 1)"
+            if [ -f gitleaks.sarif ]; then
+              echo "- Findings SARIF : $(jq '.runs[0].results | length' gitleaks.sarif)"
+              jq -r '.runs[0].results[]? | "- [\(.ruleId)] \(.locations[0].physicalLocation.artifactLocation.uri // "?"):\(.locations[0].physicalLocation.region.startLine // 0)"' gitleaks.sarif | head -50
+            else
+              echo "- gitleaks.sarif absent (voir les logs de l'etape Gitleaks)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publier le rapport SARIF Gitleaks (artefact, 14 jours)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-gitleaks-sarif
+          path: gitleaks.sarif
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Publier le SBOM SPDX Gitleaks (artefact, 14 jours)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-gitleaks-sbom
+          path: gitleaks-sbom.spdx.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Attestation de provenance — gitleaks.sarif + gitleaks-sbom.spdx.json
+        if: always()
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            gitleaks.sarif
+            gitleaks-sbom.spdx.json
+          show-summary: true
+
+      - name: Attestation SBOM — predicat SPDX (gitleaks-sbom.spdx.json)
+        if: always()
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: |
+            gitleaks.sarif
+            gitleaks-sbom.spdx.json
+          sbom-path: gitleaks-sbom.spdx.json
+          show-summary: true
+
+  trivy-fs:
+    name: Trivy fs — vuln + misconfig + secret (bloquant)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read       # checkout du depot
+      id-token: write      # jeton OIDC -> certificat Sigstore ephemere (attestations)
+      attestations: write  # creation des attestations (API GitHub)
+    steps:
+      - name: Checkout (copie de travail ; aucun historique requis)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Installer Trivy 0.77.0 (archive officielle verifiee par SHA-256)
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfL -o "${archive}" "${base}/${archive}"
+          printf '%s  %s\n' "${TRIVY_LINUX_64BIT_SHA256}" "${archive}" | sha256sum -c -
+          tar -xzf "${archive}" trivy
+          sudo install -m 0755 trivy /usr/local/bin/trivy
+          rm -f "${archive}" trivy
+          trivy --version
+
+      - name: Trivy fs — config trivy.yaml si presente, SARIF, echec bloquant (--exit-code 1)
+        id: trivy_scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(fs --format sarif --output trivy-fs.sarif --severity HIGH,CRITICAL --exit-code 1)
+          if [ -f trivy.yaml ]; then
+            echo "Config Trivy : trivy.yaml (scanners, skip-dirs, ignorefile du depot)"
+            args+=(--config trivy.yaml)
+          else
+            echo "::notice::trivy.yaml absent — scanners vuln,misconfig,secret ; seuil HIGH,CRITICAL"
+            args+=(--scanners vuln,misconfig,secret)
+          fi
+          if [ -f .trivyignore.yaml ]; then
+            echo "Ignorefile Trivy : .trivyignore.yaml (exceptions horodatees)"
+            args+=(--ignorefile .trivyignore.yaml)
+          fi
+          trivy "${args[@]}" .
+
+      - name: SBOM SPDX du depot (Trivy 0.77.0, generation seule --exit-code 0)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(fs --format spdx-json --output trivy-fs-sbom.spdx.json --severity HIGH,CRITICAL --exit-code 0)
+          if [ -f trivy.yaml ]; then
+            echo "Config Trivy : trivy.yaml (meme perimetre que le scan bloquant)"
+            args+=(--config trivy.yaml)
+          else
+            echo "::notice::trivy.yaml absent — scanners vuln,misconfig,secret"
+            args+=(--scanners vuln,misconfig,secret)
+          fi
+          if [ -f .trivyignore.yaml ]; then
+            echo "Ignorefile Trivy : .trivyignore.yaml (exceptions horodatees)"
+            args+=(--ignorefile .trivyignore.yaml)
+          fi
+          trivy "${args[@]}" .
+          test -s trivy-fs-sbom.spdx.json
+
+      - name: Resume Trivy fs (job summary)
+        if: always()
+        shell: bash
+        env:
+          SCAN_OUTCOME: ${{ steps.trivy_scan.outcome }}
+        run: |
+          set -uo pipefail
+          sarif="trivy-fs.sarif"
+          {
+            echo "## Trivy fs — vulnerabilites, misconfigurations, secrets (bloquant : --exit-code 1)"
+            echo "- Etape scan trivy fs : ${SCAN_OUTCOME:-inconnu}"
+            if [ -s "$sarif" ]; then
+              if ! count="$(jq -er '(.runs[0].results // []) | length' "$sarif" 2>/dev/null)"; then
+                echo "- Findings SARIF : illisible (JSON invalide — voir les logs de l'etape Trivy fs)"
+              else
+                echo "- Findings SARIF : ${count}"
+                if [ "$count" -gt 0 ]; then
+                  jq -r '(.runs[0].results // [])[:50][] | "- [\(.level // "?")] \(.ruleId // "?") — \((((.message.text // "") | split("\n")[0]) // ""))"' "$sarif" \
+                    || echo "- (liste des findings non rendue — voir l'artefact security-trivy-fs-sarif)"
+                  if [ "$count" -gt 50 ]; then
+                    echo "- ... ${count} findings au total ; 50 premiers affiches ; liste complete dans l'artefact security-trivy-fs-sarif"
+                  fi
+                fi
+              fi
+            else
+              echo "- trivy-fs.sarif absent (voir les logs de l'etape Trivy fs)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publier le rapport SARIF Trivy fs (artefact, 14 jours)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-trivy-fs-sarif
+          path: trivy-fs.sarif
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Publier le SBOM SPDX Trivy fs (artefact, 14 jours)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-trivy-fs-sbom
+          path: trivy-fs-sbom.spdx.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Attestation de provenance — trivy-fs.sarif + trivy-fs-sbom.spdx.json
+        if: always()
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            trivy-fs.sarif
+            trivy-fs-sbom.spdx.json
+          show-summary: true
+
+      - name: Attestation SBOM — predicat SPDX (trivy-fs-sbom.spdx.json)
+        if: always()
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: |
+            trivy-fs.sarif
+            trivy-fs-sbom.spdx.json
+          sbom-path: trivy-fs-sbom.spdx.json
+          show-summary: true

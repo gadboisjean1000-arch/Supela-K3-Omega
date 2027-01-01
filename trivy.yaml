@@ -1,0 +1,126 @@
+# =============================================================================
+# trivy.yaml — configuration Trivy locale du depot Supela (.github)
+# -----------------------------------------------------------------------------
+# Trivy lit « trivy.yaml » dans le repertoire courant par defaut ; on peut
+# forcer le chemin :  trivy fs --config trivy.yaml .
+#   -> https://trivy.dev/docs/latest/references/configuration/config-file/
+#
+# Chaque bloc porte l'URL de la documentation officielle de ses cles.
+# Cles verifiees le 2026-12-31 contre :
+#   * la doc officielle trivy.dev/docs/latest (pages citees bloc par bloc) ;
+#   * le fichier par defaut genere par Trivy v0.77.0 :
+#     « trivy fs --generate-default-config » (trivy-default.yaml) ;
+#   * un scan reel « trivy fs --config trivy.yaml . » (Trivy v0.77.0).
+#
+# Lanceur local Windows (modes fs / image / sbom) : scripts/trivy-local.ps1
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. Cache local (--cache-dir  ->  cache.dir)
+# Doc : https://trivy.dev/docs/latest/references/configuration/config-file/
+#       https://trivy.dev/docs/latest/references/configuration/cli/trivy_filesystem/
+# « .cache/ » est deja ignore par .gitignore ; Trivy cree l'arborescence.
+# -----------------------------------------------------------------------------
+cache:
+  dir: .cache/trivy
+
+# -----------------------------------------------------------------------------
+# 2. Sortie et code de retour
+# Doc : https://trivy.dev/docs/latest/references/configuration/config-file/
+#       https://trivy.dev/docs/latest/references/configuration/cli/trivy_filesystem/
+#       Seuil de severite : https://trivy.dev/docs/latest/configuration/filtering/
+# exit-code: 1 -> Trivy rend 1 des qu'un finding atteint le seuil « severity »
+# (0 sinon). Attention : une erreur fatale Trivy rend AUSSI 1 (os.Exit(1) dans
+# pkg/log/logger.go) ; scripts/trivy-local.ps1 distingue les deux (voir l'en-tete).
+# -----------------------------------------------------------------------------
+format: table
+exit-code: 1
+severity:
+  - HIGH
+  - CRITICAL
+
+# -----------------------------------------------------------------------------
+# 3. Fichier d'exceptions horodatees (--ignorefile)
+# Doc : https://trivy.dev/docs/latest/configuration/filtering/#by-finding-ids
+# Le format .trivyignore.yaml est EXPERIMENTAL : il doit etre passe
+# explicitement, d'ou la cle ci-dessous. Les entrees (id + paths + statement +
+# expired_at) vivent dans .trivyignore.yaml ; une entree expiree est ignoree
+# automatiquement et le finding reapparait.
+# -----------------------------------------------------------------------------
+ignorefile: .trivyignore.yaml
+
+# -----------------------------------------------------------------------------
+# 4. Scan : scanners, telemetrie, fichiers et dossiers exclus
+# Doc : https://trivy.dev/docs/latest/references/configuration/config-file/
+#       https://trivy.dev/docs/latest/references/configuration/cli/trivy_filesystem/
+#       Scanner secret : https://trivy.dev/docs/latest/scanner/secret/
+#       Selection des fichiers : https://trivy.dev/docs/latest/configuration/skipping/
+#       Globs « doublestar » : https://github.com/bmatcuk/doublestar#patterns
+# -----------------------------------------------------------------------------
+scan:
+  # vuln = CVE des dependances (uv.lock, package-lock.json...) ; misconfig =
+  # Dockerfile, Terraform, Kubernetes... ; secret = secrets en clair.
+  # NB : « trivy sbom » n'accepte que vuln et license -> scripts/trivy-local.ps1
+  # force « --scanners vuln » dans ce mode.
+  scanners:
+    - vuln
+    - misconfig
+    - secret
+
+  # Aucune telemetrie envoyee a Aqua depuis les postes Supela.
+  disable-telemetry: true
+
+  # Globs doublestar evalues depuis la racine du scan (« trivy fs ... . »).
+  # Statut de chaque chemin (verifie par Test-Path le 2026-12-31) :
+  #   [existe]   present dans le depot / le worktree
+  #   [projet]   present a la racine du projet C:\.github, optionnel en worktree
+  #   [optionnel] genere a la demande, absent aujourd'hui
+  skip-dirs:
+    # --- [existe] -----------------------------------------------------------------
+    - ".git"                              # metadonnees git (racine)
+    - "**/.git"                           # depot imbrique : Group-7-acc-2edca/.git
+    - ".history"                          # historique local des editeurs (.history/.vscode/settings_*.json)
+    - ".refact"                           # etat de l'extension Refact (chats, taches)
+    - ".snapshots"                        # instantanes de configuration
+    - ".codesight"                        # configuration de l'indexeur de code
+    - ".vscode"                           # reglages editeur
+    - "Group-7-acc-2edca/test/resources"  # fixtures de test du depot imbrique (present dans
+                                          # C:\.github\Group-7-acc-2edca, vide en worktree isole) :
+                                          # faux depots angular/terraform, ~70 findings de bruit
+    # --- [projet] presents a la racine C:\.github, optionnels dans un worktree ----
+    - ".qodo"                             # agents/workflows Qodo
+    - ".superbot"                         # site genere par Superbot (.superbot/site)
+    - ".venv"                             # virtualenv Python local de la racine
+    # --- [optionnel] generes a la demande ------------------------------------------
+    - ".cache"                            # cache Trivy local cree par cache.dir (ci-dessus)
+    - "**/__pycache__"                    # bytecode Python
+    - "**/.pytest_cache"                  # cache pytest
+    - "**/node_modules"                   # dependances npm
+
+  skip-files:
+    # [existe] modele d'environnement du depot imbrique (aucun secret dedans).
+    # Le .env de la racine reste SCANNE : suivi par git avec un placeholder
+    # (« your_groq_api_key_here ») ; une vraie cle collee dedans doit etre vue.
+    - "**/.env.example"
+    # [optionnel] fichiers generates par les OS
+    - "**/.DS_Store"                      # macOS
+    - "**/Thumbs.db"                      # Windows
+
+# -----------------------------------------------------------------------------
+# 5. Scanner secret : regles integrees + config optionnelle
+# Doc : https://trivy.dev/docs/latest/scanner/secret/#configuration
+# Trivy charge « trivy-secret.yaml » s'il existe a la racine (regles/allow-rules
+# maison) ; s'il est absent, seules les regles integrees s'appliquent, sans erreur.
+# Pas de cle secret.config ici (R6, w19) : le fichier trivy-secret.yaml n'existe
+# pas dans le depot ; Trivy le charge par defaut s'il est ajoute.
+# -----------------------------------------------------------------------------
+
+# -----------------------------------------------------------------------------
+# 6. Vulnerabilites
+# Doc : https://trivy.dev/docs/latest/references/configuration/config-file/
+#       https://trivy.dev/docs/latest/references/configuration/cli/trivy_filesystem/
+# ignore-unfixed: false -> on garde aussi les CVE sans correctif publie
+# (true les masquerait : mode « ce que je peux corriger »).
+# -----------------------------------------------------------------------------
+vulnerability:
+  ignore-unfixed: false
