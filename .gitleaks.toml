@@ -1,0 +1,23 @@
+# .gitleaks.toml — configuration Gitleaks du depot Supela (v8.30.1)
+# Chargee par .github/workflows/security.yml:95-100 (--config .gitleaks.toml).
+# [extend] useDefault = true : toutes les regles Gitleaks par defaut restent actives.
+# R3 (w19) : allowlist ciblee du faux positif generic-api-key de la fiche w2
+# docs/security/decembre-2026-fiches-stepsecurity.md:82 — x-cache-key AdalFlow
+# (84a29b45...dec), identifiant de cache cite dans le texte, pas un secret ;
+# le meme marqueur est cite dans docs/security/serena/10-qualite-ecarts.md (constat R3).
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+targetRules = ["generic-api-key"]
+description = "Supela R3 : x-cache-key AdalFlow (fiche w2 l.82 + constat), faux positif generic-api-key"
+condition = "AND"
+regexTarget = "line"
+regexes = [
+  '''x-cache-key = 84a29b45ebc406d280e89fb8332def3ee99efdec0094bdec''',
+]
+paths = [
+  '''^docs/security/decembre-2026-fiches-stepsecurity\.md$''',
+  '''^docs/security/serena/10-qualite-ecarts\.md$''',
+]
