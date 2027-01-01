@@ -1,0 +1,247 @@
+# w9 - experience reelle : generateurs de VSA (slsa-attester, slsa-verifier, actions/verify/build, autogov, actions/attest, cosign)
+# Objectif : executer pour de vrai ce qui n'etait prouve que par README/action.yml/tags.
+name: VSA generators experiment (w9)
+
+on:
+  push:
+    branches: [experiment/vsa-w9]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vsa:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      IDENTITY: https://github.com/gadboisjean1000-arch/Supela-K3-Omega/.github/workflows/vsa-experiment.yml@refs/heads/experiment/vsa-w9
+      VERIFIER_ID: https://github.com/gadboisjean1000-arch/Supela-K3-Omega/.github/workflows/vsa-experiment.yml@refs/heads/experiment/vsa-w9
+      SUBJECT_DIGEST: 93051123c9883136bcab10169f13471643fefae86948c67a167506f31d11d11e
+    steps:
+      - name: 0. Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: 1. Artefact (contenu identique au run 53067238573 -> meme digest)
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'w12 attestation experiment 2027-01-01T01:11:13Z\n' > artifact.txt
+          sha256sum artifact.txt | tee artifact.sha256
+          test "$(cut -d' ' -f1 artifact.sha256)" = "${SUBJECT_DIGEST}"
+          echo "policy sha: $(sha256sum .github/workflows/vsa-experiment.yml | cut -d' ' -f1)"
+          echo "run url: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          date -u +%FT%TZ
+
+      - name: 2. Provenance (actions/attest-build-provenance v4.2.2)
+        id: prov
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: artifact.txt
+
+      - name: 2b. Sorties provenance
+        shell: bash
+        run: |
+          echo "id=${{ steps.prov.outputs.attestation-id }} url=${{ steps.prov.outputs.attestation-url }}"
+          echo "bundle=${{ steps.prov.outputs.bundle-path }}"
+          ls -l "${{ steps.prov.outputs.bundle-path }}" || true
+
+      - name: 3. Installer slsa-attester v0.1.4 (sha256 verifie)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSfL -o slsa-attester https://github.com/slsa-framework/attester/releases/download/v0.1.4/slsa-attester-v0.1.4-linux-amd64
+          printf '%s  %s\n' fce49c0fd05277f938dc0bfd9c95360f9f4904aed6db51ef5e8c07c20f7224ce slsa-attester | sha256sum -c -
+          chmod +x slsa-attester
+          ./slsa-attester --version
+
+      - name: 4. slsa-attester vsa SIGNE keyless (Sigstore ambiant GitHub Actions OIDC)
+        id: attester
+        shell: bash
+        env:
+          PROV_BUNDLE: ${{ steps.prov.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          payload_sha="$(jq -r '.dsseEnvelope.payload' "${PROV_BUNDLE}" | base64 -d | sha256sum | cut -d' ' -f1)"
+          echo "payload_sha=${payload_sha}"
+          policy_sha="$(sha256sum .github/workflows/vsa-experiment.yml | cut -d' ' -f1)"
+          ./slsa-attester vsa \
+            --verifier-id "${VERIFIER_ID}" \
+            --time-verified "$(date -u +%FT%TZ)" \
+            --resource-uri "https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --policy-uri "https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/.github/workflows/vsa-experiment.yml" \
+            --policy-digest "sha256=${policy_sha}" \
+            --input-attestation "uri=https://api.github.com/repos/${GITHUB_REPOSITORY}/attestations/sha256:${SUBJECT_DIGEST},sha256=${payload_sha}" \
+            --verification-result PASSED --verified-level SLSA_BUILD_LEVEL_3 --slsa-version 1.1 \
+            -o vsa-attester.sigstore.json artifact.txt
+          test -s vsa-attester.sigstore.json
+          wc -c vsa-attester.sigstore.json; sha256sum vsa-attester.sigstore.json
+          python3 -c "import json;b=json.load(open('vsa-attester.sigstore.json'));print('attester keys:',list(b.keys()));print('vm:',list(b.get('verificationMaterial',{}).keys()));print('mediaType:',b.get('mediaType'))"
+
+      - name: 5. slsa-attester vsa NON SIGNE (--sign=false) -> predicat pour actions/attest
+        shell: bash
+        run: |
+          set -euo pipefail
+          policy_sha="$(sha256sum .github/workflows/vsa-experiment.yml | cut -d' ' -f1)"
+          ./slsa-attester vsa --sign=false \
+            --verifier-id "${VERIFIER_ID}" \
+            --time-verified "$(date -u +%FT%TZ)" \
+            --resource-uri "https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --policy-uri "https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/.github/workflows/vsa-experiment.yml" \
+            --policy-digest "sha256=${policy_sha}" \
+            --verification-result PASSED --verified-level SLSA_BUILD_LEVEL_3 --slsa-version 1.1 \
+            -o vsa-unsigned.json artifact.txt
+          test -s vsa-unsigned.json
+          wc -c vsa-unsigned.json; sha256sum vsa-unsigned.json
+          jq -c '.predicate' vsa-unsigned.json > vsa-predicate.json
+          wc -c vsa-predicate.json
+
+      - name: 6. Porteur actions/attest v4.2.2 (predicate-type VSA + predicate-path)
+        id: att_vsa
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: artifact.txt
+          predicate-type: https://slsa.dev/verification_summary/v1
+          predicate-path: vsa-predicate.json
+
+      - name: 6b. Sorties actions/attest VSA
+        shell: bash
+        run: |
+          echo "id=${{ steps.att_vsa.outputs.attestation-id }} url=${{ steps.att_vsa.outputs.attestation-url }}"
+          echo "bundle=${{ steps.att_vsa.outputs.bundle-path }}"
+          ls -l "${{ steps.att_vsa.outputs.bundle-path }}" || true
+
+      - name: 7. gh attestation verify (compte les predicats, filtre VSA)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          gh --version | head -1
+          if gh attestation verify artifact.txt -R "$GITHUB_REPOSITORY" --format json > all.json; then echo "all rc=0 count=$(jq length all.json)"; else echo "all rc=$?"; fi
+          jq -r '.[].attestation.predicateType' all.json | sort | uniq -c
+          echo "--- filtre URI VSA ---"
+          if gh attestation verify artifact.txt -R "$GITHUB_REPOSITORY" --predicate-type https://slsa.dev/verification_summary/v1 --format json > vsa.json 2> vsa.err; then
+            echo "VSA filter rc=0 count=$(jq length vsa.json)"
+            jq -r '.[].attestation.predicateType' vsa.json | sort | uniq -c
+          else
+            echo "VSA filter FAILED rc=$?"; tail -3 vsa.err
+          fi
+          echo "--- filtre texte libre ---"
+          for pt in verification_summary vsa custom; do
+            if gh attestation verify artifact.txt -R "$GITHUB_REPOSITORY" --predicate-type "$pt" --format json > "f-${pt}.json" 2> "f-${pt}.err"; then echo "filter ${pt}: rc=0 count=$(jq length f-${pt}.json)"; else echo "filter ${pt}: FAILED $(tail -1 f-${pt}.err)"; fi
+          done
+          mkdir -p dl && gh attestation download artifact.txt -R "$GITHUB_REPOSITORY" -d dl 2>&1 | tail -5; ls -la dl
+
+      - name: 8. Installer slsa-verifier v0.1.4 + verifier les VSA (keyless attester, actions/attest, gh download)
+        shell: bash
+        run: |
+          set -uo pipefail
+          curl -sSfL -o slsa-verifier https://github.com/slsa-framework/verifier/releases/download/v0.1.4/slsa-verifier-v0.1.4-linux-amd64
+          printf '%s  %s\n' d470ec5a9e4909ab6c27bc51c53e878241d688753711870225d8af2b13bfd49c slsa-verifier | sha256sum -c -
+          chmod +x slsa-verifier
+          ./slsa-verifier --version
+          RURL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          PUR="https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/.github/workflows/vsa-experiment.yml"
+          echo "=== A. slsa-attester bundle signe keyless ==="
+          ./slsa-verifier vsa --verifier "${IDENTITY}=sigstore::https://token.actions.githubusercontent.com::${IDENTITY}" \
+            --level SLSA_BUILD_LEVEL_3 --resource "${RURL}" --policy "${PUR}" vsa-attester.sigstore.json artifact.txt; echo "A rc=$?"
+          echo "=== B. bundle actions/attest (VSA) telecharge par gh ==="
+          f="$(ls dl/*.jsonl | head -1)"; echo "file=$f lines=$(wc -l < "$f")"
+          i=0
+          while IFS= read -r line; do
+            pt="$(printf '%s' "$line" | jq -r '.dsseEnvelope.payload' | base64 -d | jq -r '.predicateType')"
+            echo "line $i predicateType=$pt"
+            if [ "$pt" = "https://slsa.dev/verification_summary/v1" ]; then printf '%s' "$line" > vsa-gh-attest.bundle.json; fi
+            i=$((i+1))
+          done < "$f"
+          if [ -f vsa-gh-attest.bundle.json ]; then
+            wc -c vsa-gh-attest.bundle.json; sha256sum vsa-gh-attest.bundle.json
+            ./slsa-verifier vsa --verifier "${IDENTITY}=sigstore::https://token.actions.githubusercontent.com::${IDENTITY}" \
+              --level SLSA_BUILD_LEVEL_3 --resource "${RURL}" --policy "${PUR}" vsa-gh-attest.bundle.json artifact.txt; echo "B rc=$?"
+          else
+            echo "B: aucun bundle VSA dans dl/"
+          fi
+
+      - name: 9. slsa-framework/actions/verify/build v0.2.3 (input vsa) -> vsa-action.json
+        id: vb
+        uses: slsa-framework/actions/verify/build@319b4deaa17afa912337a6f797b78fbe611eaf0a # v0.2.3
+        with:
+          attestation: ${{ steps.prov.outputs.bundle-path }}
+          artifacts: artifact.txt
+          trusted-builders: |
+            https://github.com/gadboisjean1000-arch/Supela-K3-Omega/.github/workflows/vsa-experiment.yml@refs/heads/experiment/vsa-w9
+          signer: |
+            sigstore::https://token.actions.githubusercontent.com::https://github.com/gadboisjean1000-arch/Supela-K3-Omega/.github/workflows/vsa-experiment.yml@refs/heads/experiment/vsa-w9
+          skip-buildtype-checks: 'true'
+          version: v0.1.4
+          vsa: vsa-action.json
+          verifier-id: https://github.com/gadboisjean1000-arch/Supela-K3-Omega/.github/workflows/vsa-experiment.yml@refs/heads/experiment/vsa-w9
+
+      - name: 9b. Lire vsa-action.json
+        if: always()
+        shell: bash
+        run: |
+          echo "result=${{ steps.vb.outputs.result }} level=${{ steps.vb.outputs.level }} vsa=${{ steps.vb.outputs.vsa }}"
+          if [ -f vsa-action.json ]; then wc -c vsa-action.json; sha256sum vsa-action.json; cat vsa-action.json; echo; else echo "vsa-action.json absent"; fi
+
+      - name: 10. liatrio/autogov v1.4.14 --generate-vsa (blob + politique OPA)
+        id: autogov
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          curl -sSfL -o autogov https://github.com/liatrio/autogov/releases/download/v1.4.14/autogov
+          printf '%s  %s\n' 697dec011b5b4c68a822bae21c0eb686fbba81a64c29d49d110ccce9339947cf autogov | sha256sum -c -
+          chmod +x autogov
+          ./autogov version 2>&1 | head -3
+          echo '{}' > policy-data.json
+          set +e
+          ./autogov verify attestation \
+            --blob-path artifact.txt \
+            --repo "${GITHUB_REPOSITORY}" \
+            --cert-identity "${IDENTITY}" \
+            --source-ref "refs/heads/experiment/vsa-w9" \
+            --policy-bundle-path "ghrel://liatrio/autogov-policy-library?asset=bundle.tar.gz" \
+            --policy-schemas-path "ghrel://liatrio/autogov-policy-library?asset=schemas.tar.gz" \
+            --policy-data-path policy-data.json \
+            --policy-uri "https://github.com/liatrio/autogov-policy-library" \
+            --generate-vsa \
+            --vsa-output autogov-vsa.json 2>&1 | tee autogov.log
+          rc=${PIPESTATUS[0]}
+          echo "autogov rc=${rc}" | tee -a autogov.log
+          if [ -f autogov-vsa.json ]; then
+            wc -c autogov-vsa.json; sha256sum autogov-vsa.json
+            cat autogov-vsa.json; echo
+            jq -c '{predicateType, subject: [.subject[]|{name,digest}], verificationResult: .predicate.verificationResult, verifiedLevels: .predicate.verifiedLevels, slsaVersion: .predicate.slsaVersion, verifier: .predicate.verifier.id, resourceUri: .predicate.resourceUri, policy: .predicate.policy}' autogov-vsa.json || true
+          else
+            echo "autogov-vsa.json absent"
+          fi
+
+      - name: 11. Publier les fichiers (artefact)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vsa-w9-files
+          path: |
+            artifact.txt
+            artifact.sha256
+            vsa-attester.sigstore.json
+            vsa-unsigned.json
+            vsa-predicate.json
+            vsa-gh-attest.bundle.json
+            vsa-action.json
+            autogov-vsa.json
+            autogov.log
+            all.json
+            vsa.json
+            vsa.err
+            dl/
+          if-no-files-found: warn
+          retention-days: 7
