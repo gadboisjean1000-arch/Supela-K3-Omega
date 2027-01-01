@@ -1,0 +1,102 @@
+# w12 - experience reelle des epingles d'attestation (provenance SLSA + SBOM SPDX)
+# Objectif : executer les actions epinglees par SHA et verifier avec gh attestation verify.
+name: Attest pins experiment (w12)
+
+on:
+  push:
+    branches: [experiment/attest-pins-w12]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: 0. Artefact + SBOM SPDX 2.3 minimaux
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'w12 attestation experiment %s\n' "$(date -u +%FT%TZ)" > artifact.txt
+          sha256sum artifact.txt | tee artifact.sha256
+          cat > sbom.spdx.json <<'JSON'
+          {
+            "spdxVersion": "SPDX-2.3",
+            "dataLicense": "CC0-1.0",
+            "SPDXID": "SPDXRef-DOCUMENT",
+            "name": "w12-attest-demo",
+            "documentNamespace": "https://example.org/w12-attest-demo",
+            "creationInfo": {"created": "2027-01-01T00:00:00Z", "creators": ["Tool: w12-experiment"]},
+            "packages": [
+              {"name": "w12-attest-demo", "SPDXID": "SPDXRef-Package-w12", "versionInfo": "1.0.0", "downloadLocation": "NOASSERTION", "filesAnalyzed": false}
+            ]
+          }
+          JSON
+          python3 -c "import json;d=json.load(open('sbom.spdx.json'));print('spdx', d['spdxVersion'], d['SPDXID'])"
+
+      - name: 1. Provenance via actions/attest-build-provenance v4.2.2
+        id: prov
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: artifact.txt
+
+      - name: 2. SBOM via actions/attest-sbom v4.1.0 (wrapper deprime)
+        id: sbom
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: artifact.txt
+          sbom-path: sbom.spdx.json
+
+      - name: 3. SBOM via actions/attest v4.2.2 (sbom-path -> mode SBOM)
+        id: att_sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: artifact.txt
+          sbom-path: sbom.spdx.json
+
+      - name: 4. Provenance via actions/attest v4.2.2 (sans sbom-path -> mode provenance)
+        id: att_prov
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: artifact.txt
+
+      - name: 5. Sorties des actions
+        shell: bash
+        run: |
+          echo "attest-build-provenance: id=${{ steps.prov.outputs.attestation-id }} url=${{ steps.prov.outputs.attestation-url }} bundle=${{ steps.prov.outputs.bundle-path }}"
+          echo "attest-sbom:             id=${{ steps.sbom.outputs.attestation-id }} url=${{ steps.sbom.outputs.attestation-url }}"
+          echo "attest (SBOM):           id=${{ steps.att_sbom.outputs.attestation-id }} url=${{ steps.att_sbom.outputs.attestation-url }}"
+          echo "attest (provenance):     id=${{ steps.att_prov.outputs.attestation-id }} url=${{ steps.att_prov.outputs.attestation-url }}"
+
+      - name: "6. gh attestation verify (attestations: write inclut read)"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          gh --version | head -1
+          gh attestation verify artifact.txt -R "$GITHUB_REPOSITORY" --format json > all.json
+          echo "total attestations (tous predicats): $(jq 'length' all.json)"
+          gh attestation verify artifact.txt -R "$GITHUB_REPOSITORY" --predicate-type https://slsa.dev/provenance/v1 --format json > slsa.json
+          echo "slsa.dev/provenance/v1: $(jq 'length' slsa.json)"
+          gh attestation verify artifact.txt -R "$GITHUB_REPOSITORY" --predicate-type https://spdx.dev/Document/v2.3 --format json > spdx.json
+          echo "spdx.dev/Document/v2.3: $(jq 'length' spdx.json)"
+          echo '-- predicateType comptes --'
+          jq -r '.[].attestation.predicateType' all.json | sort | uniq -c
+          echo '-- SAN du certificat --'
+          jq -r '.[].verificationResult.signature.certificate.subjectAlternativeName' all.json | sort | uniq -c
+          echo '-- test negatif : predicat CycloneDX attendu absent --'
+          if gh attestation verify artifact.txt -R "$GITHUB_REPOSITORY" --predicate-type https://cyclonedx.org/bom --format json > cyc.json 2>cyc.err; then
+            echo "cyclonedx.org/bom: $(jq 'length' cyc.json) (inattendu)"
+          else
+            echo "cyclonedx.org/bom: echec attendu -> $(tail -1 cyc.err)"
+          fi
+          echo '-- digest sha256 du sujet --'
+          sha256sum artifact.txt
+          echo '-- formes JSON (1re entree, cles) --'
+          jq -r '.[0] | keys | join(",")' all.json
