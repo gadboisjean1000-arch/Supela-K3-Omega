@@ -31,6 +31,8 @@ jobs:
           set -euo pipefail
           printf 'w12 attestation experiment 2027-01-01T01:11:13Z\n' > artifact.txt
           sha256sum artifact.txt | tee artifact.sha256
+          printf 'w9 autogov experiment %s\n' "${GITHUB_RUN_ID}" > artifact2.txt
+          sha256sum artifact2.txt | tee artifact2.sha256
           test "$(cut -d' ' -f1 artifact.sha256)" = "${SUBJECT_DIGEST}"
           echo "policy sha: $(sha256sum .github/workflows/vsa-experiment.yml | cut -d' ' -f1)"
           echo "run url: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
@@ -40,7 +42,9 @@ jobs:
         id: prov
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: artifact.txt
+          subject-path: |
+            artifact.txt
+            artifact2.txt
 
       - name: 2b. Sorties provenance
         shell: bash
@@ -103,7 +107,9 @@ jobs:
         id: att_vsa
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: artifact.txt
+          subject-path: |
+            artifact.txt
+            artifact2.txt
           predicate-type: https://slsa.dev/verification_summary/v1
           predicate-path: vsa-predicate.json
 
@@ -141,6 +147,7 @@ jobs:
           gh attestation download artifact.txt -R "$GITHUB_REPOSITORY" --limit 30 > dl-download.log 2>&1; echo "download rc=$?"
           mv sha256:*.jsonl dl/ 2>/dev/null; mv sha256-*.jsonl dl/ 2>/dev/null
           ls -la dl; tail -2 dl-download.log
+          f0="$(ls dl/*.jsonl 2>/dev/null | head -1 || true)"; if [ -n "$f0" ]; then cp "$f0" dl/attestations.jsonl; fi; ls -la dl
 
       - name: 8. Installer slsa-verifier v0.1.4 + verifier les VSA (keyless attester, actions/attest, gh download)
         if: always()
@@ -164,8 +171,9 @@ jobs:
           i=0
           while IFS= read -r line; do
             pt="$(printf '%s' "$line" | jq -r '.dsseEnvelope.payload' | base64 -d | jq -r '.predicateType')"
-            echo "line $i predicateType=$pt"
-            if [ "$pt" = "https://slsa.dev/verification_summary/v1" ]; then printf '%s' "$line" > vsa-gh-attest.bundle.json; fi
+            ru="$(printf '%s' "$line" | jq -r '.dsseEnvelope.payload' | base64 -d | jq -r '.predicate.resourceUri // ""')"
+            echo "line $i predicateType=$pt resourceUri=$ru"
+            if [ "$pt" = "https://slsa.dev/verification_summary/v1" ] && [ "$ru" = "$RURL" ]; then printf '%s' "$line" > vsa-gh-attest.bundle.json; fi
             i=$((i+1))
           done < "$f"
           if [ -f vsa-gh-attest.bundle.json ]; then
@@ -184,6 +192,7 @@ jobs:
         with:
           attestation: ${{ steps.prov.outputs.bundle-path }}
           artifacts: artifact.txt
+          expected-source: github.com/gadboisjean1000-arch/Supela-K3-Omega
           trusted-builders: |
             https://github.com/gadboisjean1000-arch/Supela-K3-Omega/.github/workflows/vsa-experiment.yml@refs/heads/experiment/vsa-w9
           signer: |
@@ -217,7 +226,7 @@ jobs:
           echo '{}' > policy-data.json
           set +e
           ./autogov verify attestation \
-            --blob-path artifact.txt \
+            --blob-path artifact2.txt \
             --repo "${GITHUB_REPOSITORY}" \
             --cert-identity "${IDENTITY}" \
             --source-ref "refs/heads/experiment/vsa-w9" \
@@ -245,6 +254,8 @@ jobs:
           path: |
             artifact.txt
             artifact.sha256
+            artifact2.txt
+            artifact2.sha256
             vsa-attester.sigstore.json
             vsa-unsigned.json
             vsa-predicate.json
@@ -255,7 +266,7 @@ jobs:
             all.json
             vsa.json
             vsa.err
-            dl/
+            dl/attestations.jsonl
             dl-download.log
           if-no-files-found: warn
           retention-days: 7
